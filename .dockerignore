@@ -3,6 +3,7 @@
 !legacy-registration-template.json
 !client/
 !client/*.go
+!examples/local/service.json
 !go.mod
 !go.sum
 !Dockerfile

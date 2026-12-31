@@ -7,6 +7,7 @@ COPY *.go legacy-registration-template.json ./
 COPY client/ client/
 RUN --network=none CGO_ENABLED=0 go build -trimpath -o /out/terraform-provider-rmfinops .
 FROM base AS checks
+COPY examples/local/service.json examples/local/service.json
 RUN --network=none test -z "$(gofmt -l *.go client)" && go vet ./... && go test -race ./... \
     && go test -run='^$' -fuzz='^FuzzRegistrationInputRoundTrip$' -fuzztime=3s .
 RUN go install golang.org/x/vuln/cmd/govulncheck@v1.11.0 && govulncheck ./...
