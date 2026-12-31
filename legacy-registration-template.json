@@ -1,0 +1,11 @@
+{
+  "id": "cloudflare.r2",
+  "provider": "cloudflare",
+  "service": "r2",
+  "inputs": {
+    "account": "account",
+    "project": "project",
+    "bucket": "resourceId",
+    "token_id": "controlTarget"
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "composition": 1,
+  "id": "fixture.user-allocation",
+  "provider": "fixture",
+  "name": "Independent workspace allocation",
+  "freeLimitReview": {
+    "status": "verified",
+    "source": "https://fixture.example/free-plan",
+    "reason": "Independent synthetic monthly grant",
+    "limits": [{"id": "writes", "period": "monthly", "unit": "requests", "kind": "fixed", "value": 120}]
+  },
+  "onIncompleteEvidence": {
+    "reason": "Missing or stale synthetic evidence",
+    "requiredEvidence": "Fresh complete account, usage and grant evidence"
+  },
+  "inputs": {
+    "workspace": {"$use": "input.text"},
+    "monitorCredential": {"$use": "input.credential"},
+    "controlCredential": {"$use": "input.credential"}
+  },
+  "eligibility": {
+    "terms": "Synthetic recurring monthly grant for workspace writes.",
+    "conditionNotes": ["The fixture workspace is enrolled in the synthetic Free plan."],
+    "guards": {"accept": {"plan": {"$use": "eligibility.plan", "value": "Free"}}}
+  },
+  "measurement": {
+    "$use": "counter.clock",
+    "requests": [
+      {
+        "$use": "read.paged",
+        "id": "usage",
+        "method": "POST",
+        "endpoint": "https://fixture.example/v9/workspaces/{workspace}/meter-query",
+        "body": {"query": "writes", "period": "{period}", "cursor": "{cursor}"},
+        "credentialRef": "monitorCredential",
+        "pagination": {"$use": "read.cursor", "nextSelector": "$.next"},
+        "selectors": {
+          "writes": "$.totals.writes",
+          "observed": "$.observedAt",
+          "period": "$.period",
+          "workspace": "$.workspaceId",
+          "plan": "$.plan",
+          "committed": "$.reservedWrites"
+        },
+        "conditionNotes": ["The credential is scoped to the enrolled workspace and read-only query."]
+      }
+    ],
+    "meters": [
+      {
+        "$use": "usage.by-field",
+        "id": "writes",
+        "sourceField": "writes",
+        "allowance": {"limitId": "writes"},
+        "pipeline": [{"op": "sum"}]
+      }
+    ],
+    "scope": {"fields": ["workspace"]},
+    "freshness": {"maxAgeSeconds": 300, "observedField": "observed"},
+    "collection": {
+      "scope": {"workspace": "usage.workspace"},
+      "bindings": {"eligible-plan": "usage.plan"},
+      "commitments": {"writes": "usage.committed"}
+    }
+  },
+  "control": {
+    "outcome": "enforce",
+    "reason": "Only new optional synthetic writes are gated; accepted work and stored objects remain intact.",
+    "sharedRequest": {
+      "endpoint": "https://fixture.example/v9/workspaces/{workspace}/admission",
+      "credentialRef": "controlCredential"
+    },
+    "inspect": {
+      "$use": "gate.inspect",
+      "selectors": {"state": "$.state", "identity": "$.workspaceId"},
+      "conditionNotes": ["Confirm the stable workspace identity and save the prior admission state."]
+    },
+    "restrict": {
+      "$use": "gate.restrict",
+      "method": "PATCH",
+      "body": {"$use": "gate.compare-and-hold", "state": "held"},
+      "selectors": {"operationId": "$.operationId"},
+      "conditionNotes": ["Explicit scoped approval exists and the inspected state has not changed."]
+    },
+    "verify": {
+      "$use": "gate.verify",
+      "conditionNotes": ["Re-read independently; held admission denies new optional writes while accepted work continues."]
+    },
+    "restore": {
+      "$use": "gate.restore",
+      "method": "PUT",
+      "body": {"$use": "gate.compare-and-restore", "expectedState": "held"},
+      "conditionNotes": ["Fresh confirmed renewal, controller-owned hold, unchanged identity and no manual or conflicting hold."],
+      "releaseOn": ["renewal-confirmed"]
+    }
+  },
+  "providerMetadata": {"fixtureOnly": true, "retainedUnknownField": {"version": 9}},
+  "execution": {"version": 2}
+}

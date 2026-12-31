@@ -1,0 +1,14 @@
+node_modules/
+web/dist/
+bin/
+.env*
+*.db*
+*.sqlite*
+coverage.*
+*.pem
+*.tfstate*
+.terraform/
+*.tfplan
+playwright-report/
+test-results/
+.DS_Store

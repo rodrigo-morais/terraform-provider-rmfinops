@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS tf
+ENV GOTOOLCHAIN=local GOTELEMETRY=off GOPROXY=https://proxy.golang.org
+RUN go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+COPY terraform-cli.sh /tmp/terraform-cli.sh
+RUN sh /tmp/terraform-cli.sh
+
+FROM provider-checks AS protocol
+COPY --from=controller /rmfinops /controller
+COPY --from=examples /local/service.json examples/local/service.json
+RUN --network=none set -eu; \
+    CONTROLLER_BIN=/controller go test -count=1 -tags paired_acceptance -run '^TestPairedTerraformProtocol$' -v . > /tmp/paired-protocol.log || { cat /tmp/paired-protocol.log; exit 1; }; \
+    cat /tmp/paired-protocol.log; \
+    grep -q '^--- PASS: TestPairedTerraformProtocol ' /tmp/paired-protocol.log
+
+FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+WORKDIR /src
+COPY --from=tf /tmp/patched-cli /usr/local/bin/terraform
+COPY --from=provider /terraform-provider-rmfinops /provider
+COPY --from=controller /rmfinops /controller
+COPY --from=examples /local/main.tf /local/custom.tf /local/service.json examples/local/
+COPY --from=protocol /tmp/paired-protocol.log /tmp/paired-protocol.log
+COPY acceptance.py tests/acceptance.py
+ENV PROVIDER_BIN=/provider CONTROLLER_BIN=/controller
+RUN --network=none python -I tests/acceptance.py

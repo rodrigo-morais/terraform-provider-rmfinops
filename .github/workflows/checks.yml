@@ -1,0 +1,77 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      controller_ref:
+        description: Compatible controller commit, branch or release tag
+        type: string
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Check public file boundary
+        run: |
+          set -eu
+          if git ls-files | grep -Eq '(^|/)([.]env|[^/]*[.](tfstate|tfplan|tfvars|pem|db|sqlite)([.]|$))'; then exit 1; fi
+          result=0
+          git grep -IlE -e 'BEGIN ([A-Z]+ )?PRIVATE KEY-----|(AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{28,}|github_pat_[A-Za-z0-9_]{36,}' -- . || result=$?
+          test "$result" = 1
+      - name: Check pull request title
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          printf '%s\n' "$TITLE" | grep -Eq '^(feat|fix|docs|test|ci|chore|build|refactor|perf|revert|style)(\([[:alnum:]_./-]+\))?!?: .+'
+      - run: docker build --target checks -t local/provider:checks .
+      - name: Resolve the compatible controller ref
+        id: controller
+        env:
+          REQUESTED_REF: ${{ inputs.controller_ref }}
+          CONFIGURED_REF: ${{ vars.PAIR_CONTROLLER_REF }}
+        run: |
+          set -eu
+          ref="$REQUESTED_REF"
+          if [ -z "$ref" ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            ref="$GITHUB_REF"
+          fi
+          if [ -z "$ref" ]; then
+            ref="$CONFIGURED_REF"
+          fi
+          if [ -z "$ref" ]; then
+            echo '::error::Set PAIR_CONTROLLER_REF or supply controller_ref for the paired Terraform checks.'
+            exit 1
+          fi
+          if ! git check-ref-format --allow-onelevel "$ref"; then
+            echo '::error::The controller ref must be a Git commit, branch or tag.'
+            exit 1
+          fi
+          printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
+      - name: Check out the compatible controller
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: rodrigo-morais/rm-finops-controller
+          ref: ${{ steps.controller.outputs.ref }}
+          persist-credentials: false
+          path: paired-controller
+      - name: Compare the REST snapshot and run CLI and protocol acceptance
+        run: |
+          set -eu
+          cmp client/generated.go paired-controller/client/generated.go
+          docker build -t local/provider:pair .
+          docker build -t local/controller:pair paired-controller
+          docker build \
+            --build-context controller=docker-image://local/controller:pair \
+            --build-context provider=docker-image://local/provider:pair \
+            --build-context provider-checks=docker-image://local/provider:checks \
+            --build-context examples=./examples \
+            -f tests/acceptance.Dockerfile tests
