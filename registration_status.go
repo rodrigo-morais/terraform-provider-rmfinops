@@ -34,6 +34,11 @@ type observedMeter struct {
 }
 
 type registrationStatus struct {
+	InventoryTargets  []string    `tfsdk:"inventory_targets"`
+	InventoryExempt   []string    `tfsdk:"inventory_exempt"`
+	InventoryChecked  types.Int64 `tfsdk:"inventory_checked"`
+	InventoryComplete bool        `tfsdk:"inventory_complete"`
+
 	ID              types.String    `tfsdk:"id"`
 	TemplateID      string          `tfsdk:"template_id"`
 	Availability    string          `tfsdk:"availability"`
@@ -73,13 +78,13 @@ func (*statusLookup) Schema(_ context.Context, _ datasource.SchemaRequest, r *da
 	for _, k := range []string{"template_id", "availability", "scope", "mode", "eligibility", "coverage", "coverage_state", "protection", "reason", "period", "evidence", "usage_percent_exact", "forecast_percent_exact"} {
 		fields[k] = schema.StringAttribute{Computed: true}
 	}
-	for _, k := range []string{"stale", "blocked", "verified", "reset_confirmed", "control_ready", "incident"} {
+	for _, k := range []string{"stale", "blocked", "verified", "reset_confirmed", "control_ready", "incident", "inventory_complete"} {
 		fields[k] = schema.BoolAttribute{Computed: true}
 	}
-	for _, k := range []string{"cutoff_percent", "usage_percent", "forecast_percent", "evidence_at", "next_check"} {
+	for _, k := range []string{"cutoff_percent", "usage_percent", "forecast_percent", "evidence_at", "next_check", "inventory_checked"} {
 		fields[k] = schema.Int64Attribute{Computed: true}
 	}
-	for _, k := range []string{"holds", "warnings"} {
+	for _, k := range []string{"holds", "warnings", "inventory_targets", "inventory_exempt"} {
 		fields[k] = schema.ListAttribute{Computed: true, ElementType: types.StringType}
 	}
 	meterFields := map[string]schema.Attribute{}
@@ -122,6 +127,8 @@ func (m *statusLookup) Read(ctx context.Context, q datasource.ReadRequest, r *da
 
 func readRegistrationStatus(s wire.RegistrationStatus) registrationStatus {
 	out := registrationStatus{
+		InventoryTargets: append([]string{}, s.InventoryTargets...), InventoryExempt: append([]string{}, s.InventoryExempt...),
+		InventoryChecked: nonzeroInt(s.InventoryChecked), InventoryComplete: s.InventoryComplete,
 		ID: types.StringValue(s.Id), TemplateID: s.TemplateId, Scope: s.Scope, Mode: s.Mode,
 		Availability: s.Availability, Eligibility: s.Eligibility, Coverage: s.Coverage, CoverageState: s.CoverageState,
 		Protection: s.Protection, Reason: s.Reason, Stale: s.Stale, Blocked: s.Blocked,

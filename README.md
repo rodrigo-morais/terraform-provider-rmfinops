@@ -2,7 +2,7 @@
 
 Manage controller configuration through its versioned REST API. Terraform can own service definitions, accounts, registrations, policies and settings. The controller owns monitoring, control authorization, incidents and temporary holds. Workloads access their cloud providers directly. The provider connects only to the controller.
 
-**[Linux AMD64 prerelease v0.2.0](https://github.com/rodrigo-morais/terraform-provider-rmfinops/releases/tag/v0.2.0)** · [Verify the download](release/README.md) · [Example](examples/local/main.tf) · [Acceptance test](tests/acceptance.py) · [Upgrade notes](CHANGELOG.md)
+**[Linux AMD64 prerelease v0.3.0](https://github.com/rodrigo-morais/terraform-provider-rmfinops/releases/tag/v0.3.0)** · [Verify the download](release/README.md) · [Example](examples/local/main.tf) · [Acceptance test](tests/acceptance.py) · [Upgrade notes](CHANGELOG.md)
 
 ## Configure the connection
 
@@ -65,10 +65,43 @@ Terraform retains data source results in state. Protect that state as operationa
 
 Use `global` or a colon-delimited path in provider, account, project, service and registration order for policy scope. A registration’s computed `scope` gives its full path. The optional `restriction_target` identifies a resource if the service supports restrictions. Authorize and release controls separately in the controller.
 
+### Automatic discovery and protection scope
+
+**Provider 0.3.0 with controller 0.2.0.** Add an optional `inventory` object to a registry-backed `rmfinops_registration`. Existing registrations keep their scope when upgraded. The same object works for seeded and user-defined services. A global Terraform administrator can manage it on a non-demo controller. Omit the legacy `discovery` flag and the single-resource `restriction_target`.
+
+For example, this fragment reads the `items` array, extracts each row’s `metadata.name` and follows a cursor.
+
+```hcl
+inventory = {
+  url        = "https://directory.example.invalid/resources"
+  rows       = "items"
+  key        = "metadata.name"
+  pagination = "cursor"
+  next       = "paging.next"
+  parameter  = "after"
+  exceptions = ["maintenance"]
+}
+```
+
+The example uses a synthetic URL. The [full offline test configuration](tests/testdata/inventory.tf) also shows multi-location discovery and the two read-only data sources. Use an approved HTTPS location and keep secrets out of Terraform. The controller discovers current and future resources without another apply. `protect_all` defaults to true within the object. This requests protection for every discovered member except the exact IDs in `exceptions`, which defaults to an empty list. Exceptions can still consume a shared allowance. Set `protect_all = false` for observation only. The controller checks service capabilities, credentials, evidence and separate control approval. A successful apply alone grants no permission to restrict or restore resources.
+
+| Discovery option | How to configure it |
+| --- | --- |
+| Single page | Omit pagination. The default is `none`. |
+| Next page URL | Set `pagination = "next-link"` and supply the response field `next`. |
+| Cursor | Supply `next` and the query `parameter`. Leave the cursor out of the initial URL. |
+| Identity | Set `basename = true` to take the final path segment. When measurement needs a resource ID, supply a `resource_pattern` containing one `{target}`. Use the same pattern for a declared `inputs.resourceId`. |
+| Multiple locations | Include `{region}` in `url`. Set `location_url`, `location_method` (GET or POST), `locations` and `location_key`. Qualify exceptions as `location\|identifier`. The measurement pattern can include `{region}`. |
+| Location filters and signing | Pair `location_status` with comma-separated `included_statuses`. Pair `location_service` with `location_region` when signing is needed. `location_token` is the response field path for pagination. |
+
+The `rmfinops_registration` data source returns these same settings. The `rmfinops_registration_status` data source reports `inventory_targets` (last known IDs), `inventory_exempt` (configured exceptions), `inventory_checked` (Unix seconds, null before the first scan) and `inventory_complete`. Treat incomplete results as uncertain even when the previous IDs remain visible. Inspect `warnings` and `control_ready` separately. Discovered membership changes do not rewrite the registration.
+
+An exception edit updates the registration with its current revision. Changing the immutable protection target plans replacement, including switching between protection and observation. Review replacement plans before applying. Active holds can prevent either operation.
+
 ### Authorize automatic collection
 
 1. Apply the service definition and any linked account before planning the registration. Use the same Terraform token for the registration preview and apply so the preview binds to Terraform ownership.
-2. Save the final registration draft as `registration-preview.json`. Use the REST field names `id`, `templateId`, `account` or `accountId`, `label`, `inputs`, `eligibilityUntil`, `offerKind` and `offerEvidence`. Include `monitorRef`, `controlRef` and `controlTarget` when configured. Set `version` to zero for a new registration or the current controller revision for an update. Use credential reference identifiers in the draft.
+2. Save the final registration draft as `registration-preview.json`. Use the REST field names `id`, `templateId`, `account` or `accountId`, `label`, `inputs`, `eligibilityUntil`, `offerKind` and `offerEvidence`. Include `monitorRef`, `controlRef` and `controlTarget` when configured. For inventory, include `inventory` using the [controller field names](client/generated.go), including `resourcePattern`, `basename`, `pagination`, `next`, `parameter` and `exceptions`. Use the defaults shown above, empty strings for unused paths and false for `basename`. Set `controlTarget` to `@inventory` for protection or an empty string for observation. Set `version` to zero for a new registration or the current controller revision for an update. Use credential reference identifiers in the draft.
 3. Before planning and applying the registration, request a preview and record its returned `fingerprint`.
 
    ```sh
@@ -119,6 +152,11 @@ cmp client/generated.go "$controller_worktree/client/generated.go"
 docker build --target checks -t local/provider:checks .
 docker build -t local/provider:pair .
 docker build -t local/controller:pair "$controller_worktree"
+docker build --target base -t local/controller:inventory-tests "$controller_worktree"
+docker build --target inventory-pair \
+  --build-context controller=docker-image://local/controller:inventory-tests \
+  --build-context provider=docker-image://local/provider:pair \
+  -f tests/acceptance.Dockerfile tests
 docker build \
   --build-context controller=docker-image://local/controller:pair \
   --build-context provider=docker-image://local/provider:pair \
@@ -127,19 +165,21 @@ docker build \
   -f tests/acceptance.Dockerfile tests
 ```
 
-Both acceptance suites execute with Docker networking disabled, use disposable demo state and share the same controller image. Image and dependency preparation uses the project's pinned sources. The Terraform CLI is built from verified Go modules and installs the provider from a local filesystem mirror.
+All acceptance tests run with Docker networking disabled and disposable state. Image and dependency preparation uses the project's pinned sources. The Terraform CLI is built from verified Go modules and installs the provider from a local filesystem mirror.
 
 The CLI harness compares Terraform catalog results with the registry across all four seeded providers and a custom definition. It covers empty plans, state migration, import, ownership conflict, held registration changes, exact usage status and teardown against a disposable controller in demo mode.
 
+Demo mode rejects inventory by design. The [non-demo integration test](tests/testdata/terraform_inventory_pair_test.go) pairs Terraform with the real controller REST handler, an in-memory store and a synthetic empty inventory. It verifies enrollment, import, exception updates, monitor-only replacement and removal without granting control. The [inventory CLI checks](tests/inventory.py) use the actual registry IDs with a loopback REST fixture. They check payloads, scope transitions, exceptions, import, drift, status and empty second plans independently of provider permissions or cloud availability.
+
 The paired Go test exercises the Terraform Plugin Protocol v6 adapter and controller REST API. It verifies the registry, seeded and user-defined enrollment, exact status, authorization boundaries, ownership, import and hold recovery.
 
-Hosted verification uses the `controller_ref` input for a manual run, the matching controller tag for a provider tag, or the explicitly configured `PAIR_CONTROLLER_REF` repository variable for branch and pull request verification. A missing ref, failed checkout, mismatched REST snapshot or failed suite fails the workflow.
+Hosted verification pairs the provider with the pinned controller v0.2.0 commit. A manual verification run can use the `controller_ref` input to test another revision. Release and retry builds always use the pinned commit. A failed checkout, mismatched REST snapshot or failed suite fails the workflow.
 
 ## Review order
 
 1. [Local configuration](examples/local/main.tf) and connection settings
 2. [Provider entry point](main.go) and [resource schemas](schema.go)
-3. [Configuration lifecycle](resource.go) and [legacy state migration](migration.go)
+3. [Configuration lifecycle](resource.go), [inventory](inventory.go) and [legacy state migration](migration.go)
 4. [Catalog](catalog.go), [live status](registration_status.go), [REST transport](client/client.go) and [generated contract](client/generated.go)
 5. [Schema tests](main_test.go), [integration test](tests/acceptance.py) and [workflow](.github/workflows/checks.yml)
 

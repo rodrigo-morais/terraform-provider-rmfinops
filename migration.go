@@ -72,8 +72,14 @@ func (m *managed) registrationSchemaOne() schema.Schema {
 	return m.resourceSchema(metadata)
 }
 
-func registrationFieldsV2() map[string]field {
+func registrationFieldsV3() map[string]field {
 	metadata := fields("registration")
+	delete(metadata, "inventory")
+	return metadata
+}
+
+func registrationFieldsV2() map[string]field {
+	metadata := registrationFieldsV3()
 	delete(metadata, "account")
 	delete(metadata, "restriction_target")
 	return metadata
@@ -94,6 +100,7 @@ func (m *managed) UpgradeState(_ context.Context) map[int64]resource.StateUpgrad
 			0: m.stateUpgrader(m.schemaZero(), 0),
 			1: m.stateUpgrader(m.registrationSchemaOne(), 1),
 			2: m.stateUpgrader(m.resourceSchema(registrationFieldsV2()), 2),
+			3: m.addInventoryState(),
 		}
 	case "policy":
 		return map[int64]resource.StateUpgrader{0: m.stateUpgrader(m.schemaZero(), 0)}
@@ -104,12 +111,30 @@ func (m *managed) UpgradeState(_ context.Context) map[int64]resource.StateUpgrad
 	}
 }
 
+// Version 4 adds one optional object. Copy every prior value verbatim,
+// including null inherited bindings. Existing resources never opt in.
+func (m *managed) addInventoryState() resource.StateUpgrader {
+	old := m.resourceSchema(registrationFieldsV3())
+	return resource.StateUpgrader{PriorSchema: &old, StateUpgrader: func(ctx context.Context, q resource.UpgradeStateRequest, r *resource.UpgradeStateResponse) {
+		var attrs map[string]tftypes.Value
+		if err := q.State.Raw.As(&attrs); err != nil {
+			r.Diagnostics.AddError("Cannot upgrade registration state", err.Error())
+			return
+		}
+		typ := r.State.Schema.Type().TerraformType(ctx).(tftypes.Object)
+		attrs["inventory"] = tftypes.NewValue(typ.AttributeTypes["inventory"], nil)
+		r.State.Raw = tftypes.NewValue(typ, attrs)
+	}}
+}
+
 func (m *managed) stateUpgrader(before schema.Schema, version int64) resource.StateUpgrader {
 	return resource.StateUpgrader{PriorSchema: &before, StateUpgrader: func(ctx context.Context, q resource.UpgradeStateRequest, r *resource.UpgradeStateResponse) {
 		r.State.Raw = tftypes.NewValue(r.State.Schema.Type().TerraformType(ctx), nil)
 		for key, field := range fields(m.kind) {
 			var value any
 			switch field.mode {
+			case "inventory":
+				value = types.ObjectNull(inventoryTypes())
 			case "inputValues":
 				value = migratedInputs(ctx, q.State, &r.Diagnostics, version)
 			case "inputDefinitions":

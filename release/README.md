@@ -1,10 +1,10 @@
 # Verify the Linux AMD64 prerelease
 
-Download the four project assets from [v0.2.0](https://github.com/rodrigo-morais/terraform-provider-rmfinops/releases/tag/v0.2.0) into an empty directory. GitHub also lists source archives. Those are outside the signed binary manifest.
+Download the four project assets from [v0.3.0](https://github.com/rodrigo-morais/terraform-provider-rmfinops/releases/tag/v0.3.0) into an empty directory. GitHub also lists source archives. Those are outside the signed binary manifest.
 
-- `terraform-provider-rmfinops_0.2.0_linux_amd64.zip`
-- `terraform-provider-rmfinops_0.2.0_SHA256SUMS`
-- `terraform-provider-rmfinops_0.2.0_SHA256SUMS.sig`
+- `terraform-provider-rmfinops_0.3.0_linux_amd64.zip`
+- `terraform-provider-rmfinops_0.3.0_SHA256SUMS`
+- `terraform-provider-rmfinops_0.3.0_SHA256SUMS.sig`
 - `rm-finops-release.asc`
 
 Confirm the project key fingerprint through a trusted channel before verification. A key downloaded alongside an archive cannot establish identity by itself.
@@ -18,8 +18,8 @@ From the download directory, run the following in a Linux environment with GnuPG
   set -eu
   export GNUPGHOME="$(mktemp -d)"
   trap 'rm -rf "$GNUPGHOME"' EXIT
-  sums=terraform-provider-rmfinops_0.2.0_SHA256SUMS
-  archive=terraform-provider-rmfinops_0.2.0_linux_amd64.zip
+  sums=terraform-provider-rmfinops_0.3.0_SHA256SUMS
+  archive=terraform-provider-rmfinops_0.3.0_linux_amd64.zip
   gpg --batch --dearmor --output "$GNUPGHOME/key.gpg" rm-finops-release.asc
   gpgv --status-fd 1 --keyring "$GNUPGHOME/key.gpg" "$sums.sig" "$sums" > "$GNUPGHOME/status"
   grep -qF '[GNUPG:] VALIDSIG C75D1C2C671B3163F03B9D4097A82824AE43C8BB ' "$GNUPGHOME/status"
@@ -36,7 +36,7 @@ After verification, keep the ZIP packed. The root below is an example of a dedic
 ```text
 /absolute/path/to/mirror/
 └── registry.terraform.io/rodrigo-morais/rmfinops/
-    └── terraform-provider-rmfinops_0.2.0_linux_amd64.zip
+    └── terraform-provider-rmfinops_0.3.0_linux_amd64.zip
 ```
 
 In a dedicated Terraform CLI configuration, replace the example root with your absolute path. This example allows only this plugin and contains no direct download fallback.
@@ -54,7 +54,7 @@ Point `TF_CLI_CONFIG_FILE` at that file for the intended workspace. The [example
 
 ## Reproduce the tagged package
 
-Use the repository root at `v0.2.0` without an existing `dist` directory. The Docker build fetches pinned inputs. Packaging and verification run without network access.
+Use the repository root at `v0.3.0` without an existing `dist` directory. The Docker build fetches pinned inputs. Packaging and verification run without network access.
 
 ```sh
 mkdir -m 0755 dist
@@ -62,7 +62,7 @@ docker build --platform linux/amd64 --target release --output type=local,dest=di
 docker run --rm --network none --read-only --tmpfs /tmp:exec --cap-drop=ALL \
   --security-opt=no-new-privileges -v "$PWD:/src:ro" -v "$PWD/dist:/dist:ro" \
   golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e \
-  sh /src/release/verify.sh v0.2.0
+  sh /src/release/verify.sh v0.3.0
 ```
 
 The verifier checks the signed manifest against the rebuild, the archive contents, the license, the Linux AMD64 executable and its version output. Run it on AMD64 or with AMD64 emulation enabled.

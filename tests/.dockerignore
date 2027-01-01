@@ -1,3 +1,6 @@
 **
 !acceptance.py
 !terraform-cli.sh
+!inventory.py
+!testdata/terraform_inventory_pair_test.go
+!testdata/inventory.tf

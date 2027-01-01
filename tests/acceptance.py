@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import runpy
 import secrets
 import shutil
 import socket
@@ -229,6 +230,9 @@ with tempfile.TemporaryDirectory() as work:
                     assert meter["allowance"] is None and meter["allowance_exact"] is None
         print("PASS · all 343 seeded entries and a user-defined service match registry metadata and provider filters")
 
+        check_inventory = runpy.run_path(str(root / "tests/inventory.py"))["check_inventory"]
+        check_inventory(env, details)
+
         id = "fixture.user-allocation"
 
         def service(expected_definition, previous_version=0):
@@ -291,6 +295,18 @@ with tempfile.TemporaryDirectory() as work:
         assert report["meters"][0]["allowance_exact"] == exact_status["meters"][0]["allowance"] == "120"
         assert "bindingFingerprint" not in exact_status and "monitorRef" not in exact_status
         print("PASS · Terraform reads exact scoped status and cannot access control authorization")
+
+        previous = saved()
+        old_registrations = [r for r in previous["resources"]
+                             if r["type"] == "rmfinops_registration" and r["mode"] == "managed"]
+        assert len(old_registrations) >= 2
+        for registration in old_registrations:
+            item = registration["instances"][0]
+            assert item["schema_version"] == 4 and item["attributes"].pop("inventory") is None
+            item["schema_version"] = 3
+        state_file.write_text(json.dumps(previous))
+        clean()
+        print("PASS · schema-3 registrations upgrade without enabling discovery or changing scope")
 
         previous = saved()
         old_policy = next(r for r in previous["resources"] if r["type"] == "rmfinops_policy")["instances"][0]

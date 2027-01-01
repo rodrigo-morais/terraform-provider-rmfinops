@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       publish_tag:
-        description: Recheck and publish an existing signed prerelease candidate (for example v0.2.0)
+        description: Recheck and publish an existing signed prerelease candidate (for example v0.3.0)
         type: string
         required: false
       controller_ref:
-        description: Compatible controller commit, branch or release tag
+        description: Optional controller ref for verification-only runs
         type: string
 permissions:
   contents: read
@@ -44,22 +44,13 @@ jobs:
         id: controller
         env:
           REQUESTED_REF: ${{ inputs.controller_ref }}
-          CONFIGURED_REF: ${{ vars.PAIR_CONTROLLER_REF }}
+          # Controller v0.2.0. Provider and controller versions are independent.
+          CONTROLLER_COMMIT: eceb6ef50b49e39c91f26f6fb4a841c18b11675d
         run: |
           set -eu
-          ref="$REQUESTED_REF"
-          if [ -n "$RETRY_TAG" ]; then
-            ref="refs/tags/$RETRY_TAG"
-          fi
-          if [ -z "$ref" ] && [ "$GITHUB_REF_TYPE" = tag ]; then
-            ref="$GITHUB_REF"
-          fi
-          if [ -z "$ref" ]; then
-            ref="$CONFIGURED_REF"
-          fi
-          if [ -z "$ref" ]; then
-            echo '::error::Set PAIR_CONTROLLER_REF or supply controller_ref for the paired Terraform checks.'
-            exit 1
+          ref="$CONTROLLER_COMMIT"
+          if [ -n "$REQUESTED_REF" ] && [ -z "$RETRY_TAG" ] && [ "$GITHUB_REF_TYPE" != tag ]; then
+            ref="$REQUESTED_REF"
           fi
           if ! git check-ref-format --allow-onelevel "$ref"; then
             echo '::error::The controller ref must be a Git commit, branch or tag.'
@@ -79,6 +70,11 @@ jobs:
           cmp client/generated.go paired-controller/client/generated.go
           docker build -t local/provider:pair .
           docker build -t local/controller:pair paired-controller
+          docker build --target base -t local/controller:inventory-tests paired-controller
+          docker build --target inventory-pair \
+            --build-context controller=docker-image://local/controller:inventory-tests \
+            --build-context provider=docker-image://local/provider:pair \
+            -f tests/acceptance.Dockerfile tests
           docker build \
             --build-context controller=docker-image://local/controller:pair \
             --build-context provider=docker-image://local/provider:pair \

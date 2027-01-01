@@ -45,7 +45,7 @@ func (m *managed) write(ctx context.Context, p tfsdk.Plan, prev *tfsdk.State, s 
 	for k, v := range fields(m.kind) {
 		key := path.Root(k)
 		switch v.mode {
-		case "output", "numberOutput":
+		case "output", "numberOutput", "inventory":
 			continue
 		case "metrics":
 			var x []metric
@@ -116,6 +116,17 @@ func (m *managed) write(ctx context.Context, p tfsdk.Plan, prev *tfsdk.State, s 
 	case "registration":
 		var x c.Registration
 		if e = json.Unmarshal(raw, &x); e == nil {
+			inv, target, known := decodeInventory(inventoryObject(ctx, p, d), d)
+			if !known {
+				d.AddAttributeError(path.Root("inventory"), "Incomplete inventory", "All inventory values must be known before enrollment.")
+			}
+			if d.HasError() {
+				return
+			}
+			if inv != nil {
+				x.Inventory = inv
+				x.ControlTarget = target
+			}
 			out, e = m.api.SaveRegistration(ctx, id, x)
 		}
 	case "policy":
@@ -171,6 +182,18 @@ func (m *managed) store(ctx context.Context, s *tfsdk.State, d *diag.Diagnostics
 	for k, v := range fields(m.kind) {
 		var target any
 		switch v.mode {
+		case "inventory":
+			reg, ok := out.(c.Registration)
+			if !ok {
+				d.AddError("Invalid controller response", "Expected a registration.")
+				return
+			}
+			value := inventoryState(ctx, reg, d)
+			if d.HasError() {
+				return
+			}
+			d.Append(s.SetAttribute(ctx, path.Root(k), value)...)
+			continue
 		case "number", "numberOutput":
 			target = new(int64)
 		case "bool", "flag":
@@ -288,6 +311,7 @@ func (m *managed) ValidateConfig(ctx context.Context, q resource.ValidateConfigR
 			r.Diagnostics.AddError("Invalid policy", "Use monitor, dry-run or enforce and a limit of 1–100.")
 		}
 	case "registration":
+		validateInventory(ctx, q.Config, &r.Diagnostics)
 		linked, account := str("account_id"), str("account")
 		var inputs types.Map
 		r.Diagnostics.Append(q.Config.GetAttribute(ctx, path.Root("inputs"), &inputs)...)

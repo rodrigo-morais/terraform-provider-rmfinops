@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 · GitHub prerelease
+
+Compatible with controller 0.2.0 and REST v1. The controller version stays the same. Back up state before upgrading and review the plan before applying.
+
+- Configure automatic discovery on `rmfinops_registration` using [inventory](README.md#automatic-discovery-and-protection-scope). Choose service-wide protection or observation and declare exact exceptions. Read the configuration through the registration data source and the latest discovery results through `rmfinops_registration_status`.
+- Registration schema 4 upgrades state from schemas 0 through 3 with inventory disabled. Existing single-resource registrations retain their scope. Changes to immutable protection targets require replacement. The controller continues to enforce ownership, revisions, approvals and holds.
+
 ## 0.2.0 · GitHub prerelease
 
 The Linux AMD64 package includes a versioned executable and the project license. A detached OpenPGP signature authenticates the SHA-256 manifest. See the [verification instructions](release/README.md).

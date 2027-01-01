@@ -88,6 +88,7 @@ func fields(kind string) map[string]field {
 	case "registration":
 		f["template_id"] = field{"templateId", "fixed"}
 		f["discovery"] = field{"discovery", "flag"}
+		f["inventory"] = field{"inventory", "inventory"}
 		f["inputs"] = field{"inputs", "inputValues"}
 		f["account"] = field{"account", "inheritedFixed"}
 		f["account_id"] = field{"accountId", "optionalFixed"}
@@ -147,7 +148,7 @@ func (m *managed) Schema(_ context.Context, _ resource.SchemaRequest, r *resourc
 		r.Schema.Version = 1
 	}
 	if m.kind == "registration" {
-		r.Schema.Version = 3
+		r.Schema.Version = 4
 	}
 }
 
@@ -155,6 +156,8 @@ func (m *managed) resourceSchema(metadata map[string]field) schema.Schema {
 	a := map[string]schema.Attribute{}
 	for k, v := range metadata {
 		switch v.mode {
+		case "inventory":
+			a[k] = inventorySchema()
 		case "strings":
 			a[k] = schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: listdefault.StaticValue(types.ListValueMust(types.StringType, nil))}
 		case "optionalStrings":
@@ -178,7 +181,11 @@ func (m *managed) resourceSchema(metadata map[string]field) schema.Schema {
 		case "bool":
 			a[k] = schema.BoolAttribute{Required: true}
 		case "flag":
-			a[k] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false)}
+			flag := schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false)}
+			if k == "discovery" {
+				flag.Description = "Legacy discovery flag. Use inventory for automatic discovery on registry services."
+			}
+			a[k] = flag
 		default:
 			x := schema.StringAttribute{Required: v.mode == "fixed" || v.mode == "required"}
 			if !x.Required {
@@ -209,6 +216,8 @@ func (m *lookup) Schema(_ context.Context, _ datasource.SchemaRequest, r *dataso
 	a := map[string]ds.Attribute{}
 	for k, v := range fields(m.kind) {
 		switch v.mode {
+		case "inventory":
+			a[k] = ds.ObjectAttribute{Computed: true, AttributeTypes: inventoryTypes()}
 		case "strings", "optionalStrings":
 			a[k] = ds.ListAttribute{Computed: true, ElementType: types.StringType}
 		case "inputValues":

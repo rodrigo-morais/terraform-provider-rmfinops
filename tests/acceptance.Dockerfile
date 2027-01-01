@@ -5,6 +5,19 @@ RUN go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 COPY terraform-cli.sh /tmp/terraform-cli.sh
 RUN sh /tmp/terraform-cli.sh
 
+# Only this target uses the controller's Go build stage. Its in-memory
+# test server can exercise inventory, which is disabled in demo mode.
+FROM controller AS inventory-pair
+COPY --from=tf /tmp/patched-cli /usr/local/bin/terraform
+COPY --from=provider /terraform-provider-rmfinops /provider
+COPY testdata/terraform_inventory_pair_test.go internal/server/
+COPY testdata/inventory.tf internal/server/testdata/
+RUN --network=none set -eu; \
+    terraform fmt -check internal/server/testdata/inventory.tf; \
+    test -z "$(gofmt -l internal/server/terraform_inventory_pair_test.go)"; \
+    go test -count=1 -timeout=90s -run '^TestActiveInventoryPair$' -v ./internal/server > /tmp/inventory.log || { cat /tmp/inventory.log; exit 1; }; \
+    grep '^--- PASS: TestActiveInventoryPair ' /tmp/inventory.log
+
 FROM provider-checks AS protocol
 COPY --from=controller /rmfinops /controller
 COPY --from=examples /local/service.json examples/local/service.json
@@ -20,7 +33,8 @@ COPY --from=provider /terraform-provider-rmfinops /provider
 COPY --from=controller /rmfinops /controller
 COPY --from=examples /local/main.tf /local/custom.tf /local/service.json examples/local/
 COPY --from=protocol /tmp/paired-protocol.log /tmp/paired-protocol.log
-COPY acceptance.py tests/acceptance.py
+COPY acceptance.py inventory.py tests/
+COPY testdata/inventory.tf tests/testdata/
 ENV PROVIDER_BIN=/provider CONTROLLER_BIN=/controller
 
 FROM harness AS packed
