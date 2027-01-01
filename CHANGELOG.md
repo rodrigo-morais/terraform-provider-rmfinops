@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.2.0 · local preview
+## 0.2.0 · GitHub prerelease
+
+The Linux AMD64 package includes a versioned executable and the project license. A detached OpenPGP signature authenticates the SHA-256 manifest. See the [verification instructions](release/README.md).
 
 Pair provider 0.2.x with controller 0.2.x and REST v1. Back up both systems and upgrade the controller first. Registration schema 3 upgrades existing state from schemas 0, 1 and 2. Policy and legacy template state each upgrade from schema 0 to 1.
 

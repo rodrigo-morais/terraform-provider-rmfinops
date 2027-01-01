@@ -34,10 +34,17 @@ with tempfile.TemporaryDirectory() as work:
         "RM_FINOPS_CONTROLLER_URL": origin,
         "TF_VAR_eligibility_until": expiry.isoformat(),
     }
-    arch = {"aarch64": "arm64", "x86_64": "amd64"}[platform.machine()]
-    mirror = folder / "mirror/registry.terraform.io/rodrigo-morais/rmfinops/0.2.0" / ("linux_" + arch)
-    mirror.mkdir(parents=True)
-    shutil.copy(os.environ["PROVIDER_BIN"], mirror / "terraform-provider-rmfinops_v0.2.0")
+    mirror = folder / "mirror/registry.terraform.io/rodrigo-morais/rmfinops"
+    if archive := os.environ.get("PROVIDER_ARCHIVE"):
+        mirror.mkdir(parents=True)
+        shutil.copy(archive, mirror)
+    else:
+        binary = os.environ["PROVIDER_BIN"]
+        version = subprocess.check_output([binary, "--version"], text=True).split()[1]
+        arch = {"aarch64": "arm64", "x86_64": "amd64"}[platform.machine()]
+        unpacked = mirror / version / ("linux_" + arch)
+        unpacked.mkdir(parents=True)
+        shutil.copy(binary, unpacked / ("terraform-provider-rmfinops_v" + version))
     conf = folder / ".terraformrc"
     conf.write_text(f'provider_installation {{\n  filesystem_mirror {{\n    path = "{folder / "mirror"}"\n  }}\n}}\n')
     env["TF_CLI_CONFIG_FILE"] = str(conf)

@@ -13,7 +13,7 @@ RUN --network=none set -eu; \
     cat /tmp/paired-protocol.log; \
     grep -q '^--- PASS: TestPairedTerraformProtocol ' /tmp/paired-protocol.log
 
-FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b AS harness
 WORKDIR /src
 COPY --from=tf /tmp/patched-cli /usr/local/bin/terraform
 COPY --from=provider /terraform-provider-rmfinops /provider
@@ -22,4 +22,11 @@ COPY --from=examples /local/main.tf /local/custom.tf /local/service.json example
 COPY --from=protocol /tmp/paired-protocol.log /tmp/paired-protocol.log
 COPY acceptance.py tests/acceptance.py
 ENV PROVIDER_BIN=/provider CONTROLLER_BIN=/controller
+
+FROM harness AS packed
+COPY --from=packages /*_linux_amd64.zip /candidate/
+RUN --network=none set -eu; set -- /candidate/*_linux_amd64.zip; test "$#" -eq 1; \
+    PROVIDER_ARCHIVE="$1" python -I tests/acceptance.py
+
+FROM harness AS unpacked
 RUN --network=none python -I tests/acceptance.py

@@ -2,19 +2,29 @@ package main
 
 import (
 	"context"
+	_ "embed"
+	"fmt"
+	"log"
+	"os"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	ps "github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 
 	c "github.com/rodrigo-morais/terraform-provider-rmfinops/client"
-	"log"
-	"os"
 )
 
 const address = "registry.terraform.io/rodrigo-morais/rmfinops"
 
+//go:embed VERSION
+var buildVersion string
+
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Println("terraform-provider-rmfinops", strings.TrimSpace(buildVersion))
+		return
+	}
 	if e := providerserver.Serve(context.Background(), func() provider.Provider { return &rmProvider{} }, providerserver.ServeOpts{Address: address}); e != nil {
 		log.Fatal(e)
 	}
@@ -24,7 +34,7 @@ type rmProvider struct{}
 
 func (*rmProvider) Metadata(_ context.Context, _ provider.MetadataRequest, r *provider.MetadataResponse) {
 	r.TypeName = "rmfinops"
-	r.Version = "0.2.0"
+	r.Version = strings.TrimSpace(buildVersion)
 }
 func (*rmProvider) Schema(_ context.Context, _ provider.SchemaRequest, r *provider.SchemaResponse) {
 	r.Schema = ps.Schema{Description: "Configure RM_FINOPS_CONTROLLER_URL and RM_FINOPS_CONTROLLER_API_TOKEN outside Terraform."}

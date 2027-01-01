@@ -2,7 +2,7 @@
 
 Manage controller configuration through its versioned REST API. Terraform can own service definitions, accounts, registrations, policies and settings. The controller owns monitoring, control authorization, incidents and temporary holds. Workloads access their cloud providers directly. The provider connects only to the controller.
 
-**Local preview 0.2.0** · [Example](examples/local/main.tf) · [Acceptance test](tests/acceptance.py) · [Upgrade notes](CHANGELOG.md)
+**[Linux AMD64 prerelease v0.2.0](https://github.com/rodrigo-morais/terraform-provider-rmfinops/releases/tag/v0.2.0)** · [Verify the download](release/README.md) · [Example](examples/local/main.tf) · [Acceptance test](tests/acceptance.py) · [Upgrade notes](CHANGELOG.md)
 
 ## Configure the connection
 
