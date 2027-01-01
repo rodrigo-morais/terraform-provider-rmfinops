@@ -6,11 +6,17 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      publish_tag:
+        description: Recheck and publish an existing signed prerelease candidate (for example v0.2.0)
+        type: string
+        required: false
       controller_ref:
         description: Compatible controller commit, branch or release tag
         type: string
 permissions:
   contents: read
+env:
+  RETRY_TAG: ${{ inputs.publish_tag }}
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -18,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
+          ref: ${{ inputs.publish_tag && format('refs/tags/{0}', inputs.publish_tag) || github.sha }}
           persist-credentials: false
       - name: Check public file boundary
         run: |
@@ -41,6 +48,9 @@ jobs:
         run: |
           set -eu
           ref="$REQUESTED_REF"
+          if [ -n "$RETRY_TAG" ]; then
+            ref="refs/tags/$RETRY_TAG"
+          fi
           if [ -z "$ref" ] && [ "$GITHUB_REF_TYPE" = tag ]; then
             ref="$GITHUB_REF"
           fi
@@ -78,6 +88,8 @@ jobs:
       - name: Validate release layout and executable version
         run: |
           set -eu
+          # BuildKit otherwise creates a private directory owned by the runner.
+          mkdir -m 0755 dist
           docker build --platform linux/amd64 --target release --output type=local,dest=dist .
           docker run --rm --network none --read-only --tmpfs /tmp:exec --cap-drop=ALL \
             --security-opt=no-new-privileges -v "$PWD:/src:ro" -v "$PWD/dist:/dist:ro" \
@@ -93,7 +105,9 @@ jobs:
             -f tests/acceptance.Dockerfile tests
 
   prerelease:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_tag != '')
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -102,22 +116,26 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
+          ref: ${{ inputs.publish_tag && format('refs/tags/{0}', inputs.publish_tag) || github.sha }}
           persist-credentials: false
       - name: Rebuild and verify the signed Linux AMD64 package
         run: |
           set -eu
-          test "$GITHUB_REF_NAME" = "v$(cat VERSION)"
+          tag="${RETRY_TAG:-$GITHUB_REF_NAME}"
+          test "$tag" = "v$(cat VERSION)"
+          # BuildKit otherwise creates a private directory owned by the runner.
+          mkdir -m 0755 dist
           docker build --platform linux/amd64 --target release --output type=local,dest=dist .
           docker run --rm --network none --read-only --tmpfs /tmp:exec --cap-drop=ALL \
             --security-opt=no-new-privileges -v "$PWD:/src:ro" -v "$PWD/dist:/dist:ro" \
             golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e \
-            sh /src/release/verify.sh "$GITHUB_REF_NAME"
+            sh /src/release/verify.sh "$tag"
       - name: Publish only the verified assets as a GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          tag="$GITHUB_REF_NAME"
+          tag="${RETRY_TAG:-$GITHUB_REF_NAME}"
           gh release create "$tag" --verify-tag --prerelease --latest=false \
             --title "Terraform Provider for RM FinOps $tag" --notes-file "release/$tag/notes.md" \
             dist/* "release/$tag/"*_SHA256SUMS.sig release/rm-finops-release.asc

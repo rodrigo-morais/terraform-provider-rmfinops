@@ -54,9 +54,10 @@ Point `TF_CLI_CONFIG_FILE` at that file for the intended workspace. The [example
 
 ## Reproduce the tagged package
 
-Use the repository root at `v0.2.0` with an empty `dist` directory. The Docker build fetches pinned inputs. Packaging and verification run without network access.
+Use the repository root at `v0.2.0` without an existing `dist` directory. The Docker build fetches pinned inputs. Packaging and verification run without network access.
 
 ```sh
+mkdir -m 0755 dist
 docker build --platform linux/amd64 --target release --output type=local,dest=dist .
 docker run --rm --network none --read-only --tmpfs /tmp:exec --cap-drop=ALL \
   --security-opt=no-new-privileges -v "$PWD:/src:ro" -v "$PWD/dist:/dist:ro" \
@@ -71,3 +72,5 @@ The verifier checks the signed manifest against the rebuild, the archive content
 Update `VERSION` and the matching version references before building. Run the package test in an isolated container against the candidate. Keep the signing key offline. Commit only the public key, versioned notes, SHA-256 manifest and its detached signature under `release/`. The signing key and passphrase must stay out of version control and CI.
 
 An explicitly pushed version tag starts the prerelease process. The workflow requires the test job, an exact tag match, a verified project signature and a reproducible build. The publication job compares each downloaded asset with the local build. A release performs no installation, registry publication or deployment.
+
+To recover from a workflow failure before publication, run **Verify** from **main** and supply the existing version tag in `publish_tag`. Both jobs check out that tag. The retry uses the current workflow to repeat the full test suite and verify the same signed assets. It cannot replace an existing release. Leave the field blank for verification alone.
